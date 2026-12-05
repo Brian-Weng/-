@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>音樂轉調與去人聲工作室</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    input[type="range"] {
+      accent-color: #6366f1;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+  <div class="max-w-2xl w-full mx-auto px-4 py-6 sm:py-10 flex-1 flex flex-col gap-5">
+    <!-- Header -->
+    <header class="flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400 shrink-0">
+          <i data-lucide="music" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">音樂轉調與去人聲</h1>
+          <p class="text-xs sm:text-sm text-slate-400">支援 iPhone Safari，本地處理不上傳檔案</p>
+        </div>
+      </div>
+      <span id="statusBadge" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap">
+        尚未載入音檔
+      </span>
+    </header>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden rounded-xl px-4 py-3 text-sm border transition-all duration-200 flex items-center gap-2.5" role="alert">
+      <i id="toastIcon" data-lucide="info" class="w-4 h-4 shrink-0"></i>
+      <span id="toastText"></span>
+    </div>
+
+    <!-- Step 1: Audio Source -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+          <span class="w-5 h-5 rounded-full bg-indigo-600 text-white text-xs flex items-center justify-center">1</span>
+          選擇音樂檔案
+        </h2>
+        <button id="demoBtn" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 transition">
+          載入示範樂曲 (C大調)
+        </button>
+      </div>
+
+      <label id="dropZone" for="audioInput" class="block border-2 border-dashed border-slate-700 hover:border-indigo-500/70 rounded-xl p-5 text-center cursor-pointer transition bg-slate-950/50">
+        <input id="audioInput" type="file" accept=".m4a,.mp3,.wav,.aac,.flac,.ogg,.mp4,audio/mp4,audio/x-m4a,audio/mpeg,audio/*" class="sr-only" />
+        <div class="flex flex-col items-center gap-2">
+          <i data-lucide="upload-cloud" class="w-7 h-7 text-indigo-400"></i>
+          <p id="fileNameLabel" class="text-sm font-medium text-slate-200">點擊選擇手機中的音樂檔 (MP3 / M4A / WAV)</p>
+          <p id="fileMetaLabel" class="text-xs text-slate-400">或將音檔拖曳到此處</p>
+        </div>
+      </label>
+
+      <div class="flex items-center justify-between gap-2 text-xs text-slate-400">
+        <span>若 iPhone 顯示檔案為灰色無法點選，請改用：</span>
+        <label for="anyFileInput" class="cursor-pointer text-indigo-300 hover:text-indigo-200 underline font-medium shrink-0">
+          不限格式選取檔案
+          <input id="anyFileInput" type="file" class="sr-only" />
+        </label>
+      </div>
+
+      <!-- Waveform & Playback -->
+      <div class="space-y-3">
+        <div class="relative w-full h-24 bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
+          <canvas id="waveformCanvas" class="w-full h-full block"></canvas>
+          <div id="waveformPlaceholder" class="absolute inset-0 flex items-center justify-center text-xs text-slate-500 pointer-events-none">
+            載入音樂後將顯示波形與播放進度
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <button id="playBtn" type="button" disabled class="w-11 h-11 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-white flex items-center justify-center transition shrink-0" aria-label="播放或暫停">
+            <i id="playIcon" data-lucide="play" class="w-5 h-5"></i>
+          </button>
+          <button id="stopBtn" type="button" disabled class="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 flex items-center justify-center transition shrink-0" aria-label="停止">
+            <i data-lucide="square" class="w-4 h-4"></i>
+          </button>
+          <div class="flex-1 flex flex-col gap-1">
+            <input id="seekSlider" type="range" min="0" max="100" value="0" step="0.1" disabled class="w-full cursor-pointer disabled:opacity-40" aria-label="播放進度" />
+            <div class="flex justify-between text-xs text-slate-400 tabular-nums">
+              <span id="currentTimeLabel">0:00</span>
+              <span id="durationLabel">0:00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: Pitch & Vocal Removal -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-5">
+      <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+        <span class="w-5 h-5 rounded-full bg-indigo-600 text-white text-xs flex items-center justify-center">2</span>
+        音調轉換與去人聲
+      </h2>
+
+      <!-- Pitch Control -->
+      <div class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <label for="baseKeySelect" class="text-sm text-slate-300">原曲調性：</label>
+            <select id="baseKeySelect" class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="0" selected>C 大調</option>
+              <option value="1">C# / Db 大調</option>
+              <option value="2">D 大調</option>
+              <option value="3">Eb 大調</option>
+              <option value="4">E 大調</option>
+              <option value="5">F 大調</option>
+              <option value="6">F# / Gb 大調</option>
+              <option value="7">G 大調</option>
+              <option value="8">Ab 大調</option>
+              <option value="9">A 大調</option>
+              <option value="10">Bb 大調</option>
+              <option value="11">B 大調</option>
+            </select>
+          </div>
+          <div class="text-sm font-semibold text-indigo-300" id="keyMappingLabel">
+            C 大調 → C 大調 (原調)
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span>-12 半音</span>
+            <span id="semitoneReadout" class="text-sm font-bold text-white">0 半音</span>
+            <span>+12 半音</span>
+          </div>
+          <input id="pitchSlider" type="range" min="-12" max="12" value="0" step="1" class="w-full cursor-pointer" aria-label="升降半音" />
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-semitone="-2" class="preset-btn text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">-2 半音</button>
+          <button type="button" data-semitone="0" class="preset-btn text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">原調 (0)</button>
+          <button type="button" data-semitone="2" class="preset-btn text-xs px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-200 transition">C → D (+2 半音)</button>
+          <button type="button" data-semitone="5" class="preset-btn text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">+5 半音</button>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-800 pt-4 space-y-3">
+        <div class="flex items-center justify-between gap-4">
+          <div>
+            <p class="text-sm font-medium text-slate-200">去除人聲（轉換為純音樂）</p>
+            <p class="text-xs text-slate-400">自動校準左右聲道平衡後抵銷人聲，並保留低頻鼓聲</p>
+          </div>
+          <button id="vocalToggle" type="button" role="switch" aria-checked="false" class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-slate-700 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <span id="vocalToggleKnob" class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200 translate-x-0"></span>
+          </button>
+        </div>
+
+        <div id="vocalModePanel" class="hidden bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between text-xs text-slate-300">
+            <span>去人聲強度</span>
+            <span id="vocalModeHint" class="text-indigo-300">標準（保留樂器音色）</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="modeStandardBtn" type="button" class="py-2 px-3 rounded-lg text-xs font-medium border transition bg-indigo-600/25 border-indigo-500/60 text-indigo-200">
+              標準模式
+            </button>
+            <button id="modeStrongBtn" type="button" class="py-2 px-3 rounded-lg text-xs font-medium border transition bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800">
+              強力模式（壓低殘響）
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 3: Export -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+      <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+        <span class="w-5 h-5 rounded-full bg-indigo-600 text-white text-xs flex items-center justify-center">3</span>
+        匯出成品
+      </h2>
+      <div class="flex flex-col sm:flex-row gap-3">
+        <button id="exportBtn" type="button" disabled class="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold text-sm flex items-center justify-center gap-2 transition">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span id="exportBtnText">轉檔並下載 (.wav)</span>
+        </button>
+      </div>
+      <div id="downloadReadyBox" class="hidden rounded-xl bg-emerald-950/40 border border-emerald-700/50 p-3 flex items-center justify-between gap-3">
+        <span class="text-xs sm:text-sm text-emerald-200">轉檔完成！若手機未自動下載，請點擊右側連結：</span>
+        <a id="manualDownloadLink" href="#" download="processed_music.wav" class="text-xs sm:text-sm font-semibold text-emerald-300 underline whitespace-nowrap">儲存檔案</a>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const KEY_NAMES = [
+      "C 大調", "C# / Db 大調", "D 大調", "Eb 大調",
+      "E 大調", "F 大調", "F# / Gb 大調", "G 大調",
+      "Ab 大調", "A 大調", "Bb 大調", "B 大調"
+    ];
+
+    const state = {
+      originalBuffer: null,
+      instrumentalBuffer: null,
+      activeBuffer: null,
+      fileName: "",
+      semitones: 0,
+      baseKeyIndex: 0,
+      removeVocals: false,
+      vocalMode: "standard",
+      isPlaying: false,
+      playOffset: 0,
+      playStartTime: 0,
+      rafId: null,
+      player: null,
+      pitchShift: null,
+      lastBlobUrl: null
+    };
+
+    const el = {
+      statusBadge: document.getElementById("statusBadge"),
+      toast: document.getElementById("toast"),
+      toastText: document.getElementById("toastText"),
+      demoBtn: document.getElementById("demoBtn"),
+      audioInput: document.getElementById("audioInput"),
+      dropZone: document.getElementById("dropZone"),
+      fileNameLabel: document.getElementById("fileNameLabel"),
+      fileMetaLabel: document.getElementById("fileMetaLabel"),
+      waveformCanvas: document.getElementById("waveformCanvas"),
+      waveformPlaceholder: document.getElementById("waveformPlaceholder"),
+      playBtn: document.getElementById("playBtn"),
+      playIcon: document.getElementById("playIcon"),
+      stopBtn: document.getElementById("stopBtn"),
+      seekSlider: document.getElementById("seekSlider"),
+      currentTimeLabel: document.getElementById("currentTimeLabel"),
+      durationLabel: document.getElementById("durationLabel"),
+      baseKeySelect: document.getElementById("baseKeySelect"),
+      keyMappingLabel: document.getElementById("keyMappingLabel"),
+      semitoneReadout: document.getElementById("semitoneReadout"),
+      pitchSlider: document.getElementById("pitchSlider"),
+      vocalToggle: document.getElementById("vocalToggle"),
+      vocalToggleKnob: document.getElementById("vocalToggleKnob"),
+      vocalModePanel: document.getElementById("vocalModePanel"),
+      vocalModeHint: document.getElementById("vocalModeHint"),
+      modeStandardBtn: document.getElementById("modeStandardBtn"),
+      modeStrongBtn: document.getElementById("modeStrongBtn"),
+      exportBtn: document.getElementById("exportBtn"),
+      exportBtnText: document.getElementById("exportBtnText"),
+      downloadReadyBox: document.getElementById("downloadReadyBox"),
+      manualDownloadLink: document.getElementById("manualDownloadLink"),
+      anyFileInput: document.getElementById("anyFileInput")
+    };
+
+    function showToast(message, type = "info") {
+      el.toastText.textContent = message;
+      el.toast.className = "rounded-xl px-4 py-3 text-sm border transition-all duration-200 flex items-center gap-2.5";
+      if (type === "error") {
+        el.toast.classList.add("bg-rose-950/60", "border-rose-700/60", "text-rose-200");
+      } else if (type === "success") {
+        el.toast.classList.add("bg-emerald-950/60", "border-emerald-700/60", "text-emerald-200");
+      } else {
+        el.toast.classList.add("bg-indigo-950/60", "border-indigo-700/60", "text-indigo-200");
+      }
+      el.toast.classList.remove("hidden");
+    }
+
+    function formatTime(sec) {
+      if (!isFinite(sec) || sec < 0) return "0:00";
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${s.toString().padStart(2, "0")}`;
+    }
+
+    function updateKeyUI() {
+      const targetIndex = ((state.baseKeyIndex + state.semitones) % 12 + 12) % 12;
+      const baseName = KEY_NAMES[state.baseKeyIndex];
+      const targetName = KEY_NAMES[targetIndex];
+      const sign = state.semitones > 0 ? `+${state.semitones}` : `${state.semitones}`;
+      el.semitoneReadout.textContent = state.semitones === 0 ? "0 半音 (原調)" : `${sign} 半音`;
+      el.keyMappingLabel.textContent = state.semitones === 0
+        ? `${baseName} → ${targetName} (原調)`
+        : `${baseName} → ${targetName} (${sign} 半音)`;
+
+      if (state.pitchShift) {
+        state.pitchShift.pitch = state.semitones;
+      }
+    }
+
+    function updateVocalToggleUI() {
+      el.vocalToggle.setAttribute("aria-checked", String(state.removeVocals));
+      if (state.removeVocals) {
+        el.vocalToggle.classList.remove("bg-slate-700");
+        el.vocalToggle.classList.add("bg-indigo-600");
+        el.vocalToggleKnob.classList.remove("translate-x-0");
+        el.vocalToggleKnob.classList.add("translate-x-5");
+        el.vocalModePanel.classList.remove("hidden");
+      } else {
+        el.vocalToggle.classList.add("bg-slate-700");
+        el.vocalToggle.classList.remove("bg-indigo-600");
+        el.vocalToggleKnob.classList.add("translate-x-0");
+        el.vocalToggleKnob.classList.remove("translate-x-5");
+        el.vocalModePanel.classList.add("hidden");
+      }
+
+      if (state.vocalMode === "strong") {
+        el.vocalModeHint.textContent = "強力（壓低殘響與和聲）";
+        el.modeStrongBtn.className = "py-2 px-3 rounded-lg text-xs font-medium border transition bg-indigo-600/25 border-indigo-500/60 text-indigo-200";
+        el.modeStandardBtn.className = "py-2 px-3 rounded-lg text-xs font-medium border transition bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800";
+      } else {
+        el.vocalModeHint.textContent = "標準（保留樂器音色）";
+        el.modeStandardBtn.className = "py-2 px-3 rounded-lg text-xs font-medium border transition bg-indigo-600/25 border-indigo-500/60 text-indigo-200";
+        el.modeStrongBtn.className = "py-2 px-3 rounded-lg text-xs font-medium border transition bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800";
+      }
+    }
+
+    function createPeakingCoeffs(freq, sampleRate, Q, gainDb) {
+      const A = Math.pow(10, gainDb / 40);
+      const w0 = (2 * Math.PI * freq) / sampleRate;
+      const alpha = Math.sin(w0) / (2 * Q);
+      const cosW0 = Math.cos(w0);
+
+      const b0 = 1 + alpha * A;
+      const b1 = -2 * cosW0;
+      const b2 = 1 - alpha * A;
+      const a0 = 1 + alpha / A;
+      const a1 = -2 * cosW0;
+      const a2 = 1 - alpha / A;
+
+      return {
+        b0: b0 / a0, b1: b1 / a0, b2: b2 / a0,
+        a1: a1 / a0, a2: a2 / a0
+      };
+    }
+
+    function buildInstrumentalBuffer(sourceBuffer, mode = state.vocalMode) {
+      if (sourceBuffer.numberOfChannels < 2) {
+        return null;
+      }
+      const ctx = Tone.getContext().rawContext;
+      const length = sourceBuffer.length;
+      const sampleRate = sourceBuffer.sampleRate;
+      const outBuffer = ctx.createBuffer(2, length, sampleRate);
+
+      const leftIn = sourceBuffer.getChannelData(0);
+      const rightIn = sourceBuffer.getChannelData(1);
+      const leftOut = outBuffer.getChannelData(0);
+      const rightOut = outBuffer.getChannelData(1);
+
+      // 1. Auto L/R RMS calibration to eliminate level imbalance before subtraction
+      let sumL = 0;
+      let sumR = 0;
+      const step = 4;
+      for (let i = 0; i < length; i += step) {
+        sumL += leftIn[i] * leftIn[i];
+        sumR += rightIn[i] * rightIn[i];
+      }
+      const rmsL = Math.sqrt(sumL);
+      const rmsR = Math.sqrt(sumR);
+      const balanceGainR = (rmsR > 1e-6 && rmsL > 1e-6)
+        ? Math.max(0.7, Math.min(1.4, rmsL / rmsR))
+        : 1.0;
+
+      // 2. 1-pole low-pass filter (~150 Hz) to preserve center-panned bass & kick drum
+      const cutoff = 150;
+      const rc = 1.0 / (2.0 * Math.PI * cutoff);
+      const dt = 1.0 / sampleRate;
+      const alpha = dt / (rc + dt);
+      let lowMid = 0;
+
+      // 3. Optional vocal-band peaking cuts (950 Hz & 2200 Hz) for strong mode
+      const isStrong = mode === "strong";
+      const f1 = createPeakingCoeffs(950, sampleRate, 0.9, -9);
+      const f2 = createPeakingCoeffs(2200, sampleRate, 1.0, -10);
+      let x1L = 0, x2L = 0, y1L = 0, y2L = 0;
+      let x1R = 0, x2R = 0, y1R = 0, y2R = 0;
+      let z1L = 0, z2L = 0, w1L = 0, w2L = 0;
+      let z1R = 0, z2R = 0, w1R = 0, w2R = 0;
+
+      for (let i = 0; i < length; i++) {
+        const l = leftIn[i];
+        const r = rightIn[i] * balanceGainR;
+
+        const mid = (l + r) * 0.5;
+        lowMid = lowMid + alpha * (mid - lowMid);
+
+        let sideL = (l - r) * 0.78;
+        let sideR = (r - l) * 0.78;
+
+        if (isStrong) {
+          // Biquad 1 (950 Hz cut)
+          const out1L = f1.b0 * sideL + f1.b1 * x1L + f1.b2 * x2L - f1.a1 * y1L - f1.a2 * y2L;
+          x2L = x1L; x1L = sideL; y2L = y1L; y1L = out1L;
+          const out1R = f1.b0 * sideR + f1.b1 * x1R + f1.b2 * x2R - f1.a1 * y1R - f1.a2 * y2R;
+          x2R = x1R; x1R = sideR; y2R = y1R; y1R = out1R;
+
+          // Biquad 2 (2200 Hz cut)
+          const out2L = f2.b0 * out1L + f2.b1 * z1L + f2.b2 * z2L - f2.a1 * w1L - f2.a2 * w2L;
+          z2L = z1L; z1L = out1L; w2L = w1L; w1L = out2L;
+          const out2R = f2.b0 * out1R + f2.b1 * z1R + f2.b2 * z2R - f2.a1 * w1R - f2.a2 * w2R;
+          z2R = z1R; z1R = out1R; w2R = w1R; w1R = out2R;
+
+          sideL = out2L;
+          sideR = out2R;
+        }
+
+        leftOut[i] = Math.max(-1, Math.min(1, sideL + lowMid * 0.85));
+        rightOut[i] = Math.max(-1, Math.min(1, sideR + lowMid * 0.85));
+      }
+      return outBuffer;
+    }
+
+    function drawWaveform(progress = 0) {
+      const canvas = el.waveformCanvas;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      const buffer = state.activeBuffer;
+      if (!buffer) return;
+
+      const data = buffer.getChannelData(0);
+      const barCount = Math.max(40, Math.floor(rect.width / 4));
+      const step = Math.floor(data.length / barCount);
+      const midY = rect.height / 2;
+
+      for (let i = 0; i < barCount; i++) {
+        let peak = 0;
+        const start = i * step;
+        const end = Math.min(start + step, data.length);
+        for (let j = start; j < end; j += Math.max(1, Math.floor(step / 12))) {
+          const val = Math.abs(data[j]);
+          if (val > peak) peak = val;
+        }
+        const barH = Math.max(3, peak * (rect.height * 0.84));
+        const x = (i / barCount) * rect.width;
+        const played = (i / barCount) <= progress;
+        ctx.fillStyle = played ? "#818cf8" : "#334155";
+        ctx.fillRect(x, midY - barH / 2, Math.max(2, rect.width / barCount - 1.5), barH);
+      }
+    }
+
+    function stopPlayback(resetOffset = true) {
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+      }
+      if (state.player) {
+        try {
+          state.player.stop();
+          state.player.dispose();
+        } catch (_) {}
+        state.player = null;
+      }
+      if (state.pitchShift) {
+        try {
+          state.pitchShift.dispose();
+        } catch (_) {}
+        state.pitchShift = null;
+      }
+      state.isPlaying = false;
+      if (resetOffset) {
+        state.playOffset = 0;
+        el.seekSlider.value = 0;
+        el.currentTimeLabel.textContent = "0:00";
+        drawWaveform(0);
+      }
+      updatePlayIcon();
+    }
+
+    function updatePlayIcon() {
+      el.playIcon.setAttribute("data-lucide", state.isPlaying ? "pause" : "play");
+      lucide.createIcons();
+    }
+
+    async function startPlayback() {
+      if (!state.activeBuffer) return;
+      await Tone.start();
+
+      stopPlayback(false);
+
+      const duration = state.activeBuffer.duration;
+      if (state.playOffset >= duration - 0.05) {
+        state.playOffset = 0;
+      }
+
+      const player = new Tone.Player(state.activeBuffer);
+      const pitchShift = new Tone.PitchShift({
+        pitch: state.semitones,
+        windowSize: 0.1,
+        delayTime: 0,
+        feedback: 0
+      }).toDestination();
+
+      player.connect(pitchShift);
+      state.player = player;
+      state.pitchShift = pitchShift;
+      state.playStartTime = Tone.now() - state.playOffset;
+      state.isPlaying = true;
+      player.start(undefined, state.playOffset);
+      updatePlayIcon();
+
+      const tick = () => {
+        if (!state.isPlaying || !state.activeBuffer) return;
+        const elapsed = Tone.now() - state.playStartTime;
+        const dur = state.activeBuffer.duration;
+        if (elapsed >= dur) {
+          stopPlayback(true);
+          return;
+        }
+        state.playOffset = elapsed;
+        el.seekSlider.value = (elapsed / dur) * 100;
+        el.currentTimeLabel.textContent = formatTime(elapsed);
+        drawWaveform(elapsed / dur);
+        state.rafId = requestAnimationFrame(tick);
+      };
+      state.rafId = requestAnimationFrame(tick);
+    }
+
+    function applyAudioBuffer(buffer, name) {
+      stopPlayback(true);
+      state.originalBuffer = buffer;
+      state.instrumentalBuffer = buildInstrumentalBuffer(buffer);
+      state.fileName = name;
+
+      if (state.removeVocals && !state.instrumentalBuffer) {
+        state.removeVocals = false;
+        updateVocalToggleUI();
+        showToast("此檔案為單聲道，無法使用立體聲去人聲（仍可正常變調）。", "info");
+      }
+
+      state.activeBuffer = (state.removeVocals && state.instrumentalBuffer)
+        ? state.instrumentalBuffer
+        : state.originalBuffer;
+
+      el.fileNameLabel.textContent = name;
+      el.fileMetaLabel.textContent = `${formatTime(buffer.duration)} · ${buffer.numberOfChannels === 2 ? "立體聲" : "單聲道"} · ${buffer.sampleRate} Hz`;
+      el.statusBadge.textContent = "已就緒";
+      el.statusBadge.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 whitespace-nowrap";
+      el.waveformPlaceholder.classList.add("hidden");
+      el.playBtn.disabled = false;
+      el.stopBtn.disabled = false;
+      el.seekSlider.disabled = false;
+      el.exportBtn.disabled = false;
+      el.durationLabel.textContent = formatTime(buffer.duration);
+      el.downloadReadyBox.classList.add("hidden");
+
+      drawWaveform(0);
+    }
+
+    async function handleFileSelect(file) {
+      if (!file) return;
+      try {
+        el.statusBadge.textContent = "解碼中...";
+        showToast(`正在讀取「${file.name}」...`, "info");
+        const arrayBuffer = await file.arrayBuffer();
+        const rawCtx = (Tone && Tone.getContext && Tone.getContext().rawContext)
+          ? Tone.getContext().rawContext
+          : new (window.AudioContext || window.webkitAudioContext)();
+        const decoded = await rawCtx.decodeAudioData(arrayBuffer);
+        applyAudioBuffer(decoded, file.name);
+        showToast(`已載入「${file.name}」`, "success");
+      } catch (err) {
+        el.statusBadge.textContent = "載入失敗";
+        showToast(`無法解碼「${file.name}」，請確認為未加密的 MP3、M4A 或 WAV 檔案。`, "error");
+      }
+    }
+
+    async function loadDemoTrack() {
+      await Tone.start();
+      const sampleRate = Tone.getContext().rawContext.sampleRate;
+      const duration = 8;
+      const length = sampleRate * duration;
+      const buffer = Tone.getContext().rawContext.createBuffer(2, length, sampleRate);
+      const left = buffer.getChannelData(0);
+      const right = buffer.getChannelData(1);
+
+      // C major progression: C - G - Am - F (2s each)
+      const chords = [
+        [261.63, 329.63, 392.00],
+        [196.00, 246.94, 293.66],
+        [220.00, 261.63, 329.63],
+        [174.61, 220.00, 261.63]
+      ];
+      const melody = [523.25, 587.33, 659.25, 587.33, 523.25, 493.88, 440.00, 392.00];
+
+      for (let i = 0; i < length; i++) {
+        const t = i / sampleRate;
+        const chordIdx = Math.min(3, Math.floor(t / 2));
+        const melIdx = Math.min(7, Math.floor(t));
+        const noteEnv = Math.exp(-3.2 * (t - melIdx));
+
+        // Center-panned "vocal" melody (identical in L & R so vocal removal cancels it)
+        const vocal = Math.sin(2 * Math.PI * melody[melIdx] * t) * 0.28 * noteEnv;
+
+        // Stereo accompaniment (slightly different phase/panning between L & R)
+        const chord = chords[chordIdx];
+        const padL = (Math.sin(2 * Math.PI * chord[0] * t) + Math.sin(2 * Math.PI * chord[1] * t + 0.7)) * 0.14;
+        const padR = (Math.sin(2 * Math.PI * chord[1] * t) + Math.sin(2 * Math.PI * chord[2] * t + 1.4)) * 0.14;
+
+        // Center bass (below 150 Hz, preserved by low-pass filter)
+        const bass = Math.sin(2 * Math.PI * (chord[0] / 2) * t) * 0.22;
+
+        left[i] = Math.max(-1, Math.min(1, vocal + padL + bass));
+        right[i] = Math.max(-1, Math.min(1, vocal + padR + bass));
+      }
+
+      state.baseKeyIndex = 0;
+      el.baseKeySelect.value = "0";
+      updateKeyUI();
+      applyAudioBuffer(buffer, "示範樂曲_C大調.wav");
+      showToast("已載入示範樂曲！可試著切換「去除人聲」與「C → D (+2 半音)」。", "success");
+    }
+
+    function encodeWav(audioBuffer) {
+      const numChannels = audioBuffer.numberOfChannels;
+      const sampleRate = audioBuffer.sampleRate;
+      const length = audioBuffer.length;
+      const bytesPerSample = 2;
+      const blockAlign = numChannels * bytesPerSample;
+      const dataSize = length * blockAlign;
+      const buffer = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(buffer);
+
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
+        }
+      };
+
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + dataSize, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, numChannels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * blockAlign, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, dataSize, true);
+
+      const channels = [];
+      for (let c = 0; c < numChannels; c++) {
+        channels.push(audioBuffer.getChannelData(c));
+      }
+
+      let offset = 44;
+      for (let i = 0; i < length; i++) {
+        for (let c = 0; c < numChannels; c++) {
+          const sample = Math.max(-1, Math.min(1, channels[c][i]));
+          view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+          offset += 2;
+        }
+      }
+      return new Blob([buffer], { type: "audio/wav" });
+    }
+
+    async function exportProcessedAudio() {
+      if (!state.activeBuffer) return;
+      stopPlayback(false);
+
+      el.exportBtn.disabled = true;
+      el.exportBtnText.textContent = "正在轉檔處理...";
+
+      try {
+        const srcBuffer = state.activeBuffer;
+        let finalBuffer = srcBuffer;
+
+        if (state.semitones !== 0) {
+          const rendered = await Tone.Offline(({ transport }) => {
+            const offlinePlayer = new Tone.Player(srcBuffer);
+            const offlinePitch = new Tone.PitchShift({
+              pitch: state.semitones,
+              windowSize: 0.1,
+              delayTime: 0,
+              feedback: 0
+            }).toDestination();
+            offlinePlayer.connect(offlinePitch);
+            offlinePlayer.start(0);
+            transport.start();
+          }, srcBuffer.duration, srcBuffer.numberOfChannels, srcBuffer.sampleRate);
+          finalBuffer = rendered.get();
+        }
+
+        const wavBlob = encodeWav(finalBuffer);
+        if (state.lastBlobUrl) URL.revokeObjectURL(state.lastBlobUrl);
+        const blobUrl = URL.createObjectURL(wavBlob);
+        state.lastBlobUrl = blobUrl;
+
+        const baseName = state.fileName.replace(/\.[^/.]+$/, "") || "music";
+        const pitchTag = state.semitones === 0 ? "orig" : `${state.semitones > 0 ? "+" : ""}${state.semitones}st`;
+        const vocalTag = state.removeVocals ? "_inst" : "";
+        const outFileName = `${baseName}_${pitchTag}${vocalTag}.wav`;
+
+        el.manualDownloadLink.href = blobUrl;
+        el.manualDownloadLink.download = outFileName;
+        el.downloadReadyBox.classList.remove("hidden");
+
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = outFileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+
+        showToast("音檔轉檔完成！", "success");
+      } catch (err) {
+        showToast("轉檔失敗，請嘗試較短的音檔或重新載入。", "error");
+      } finally {
+        el.exportBtn.disabled = false;
+        el.exportBtnText.textContent = "轉檔並下載 (.wav)";
+      }
+    }
+
+    // Event Listeners
+    el.demoBtn.addEventListener("click", loadDemoTrack);
+    el.audioInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleFileSelect(e.target.files[0]);
+        e.target.value = "";
+      }
+    });
+    el.anyFileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleFileSelect(e.target.files[0]);
+        e.target.value = "";
+      }
+    });
+
+    el.dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      el.dropZone.classList.add("border-indigo-500");
+    });
+    el.dropZone.addEventListener("dragleave", () => {
+      el.dropZone.classList.remove("border-indigo-500");
+    });
+    el.dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.dropZone.classList.remove("border-indigo-500");
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleFileSelect(e.dataTransfer.files[0]);
+      }
+    });
+
+    el.playBtn.addEventListener("click", () => {
+      if (state.isPlaying) {
+        stopPlayback(false);
+      } else {
+        startPlayback();
+      }
+    });
+
+    el.stopBtn.addEventListener("click", () => stopPlayback(true));
+
+    el.seekSlider.addEventListener("input", () => {
+      if (!state.activeBuffer) return;
+      const pct = parseFloat(el.seekSlider.value) / 100;
+      state.playOffset = pct * state.activeBuffer.duration;
+      el.currentTimeLabel.textContent = formatTime(state.playOffset);
+      drawWaveform(pct);
+      if (state.isPlaying) {
+        startPlayback();
+      }
+    });
+
+    el.baseKeySelect.addEventListener("change", () => {
+      state.baseKeyIndex = parseInt(el.baseKeySelect.value, 10);
+      updateKeyUI();
+    });
+
+    el.pitchSlider.addEventListener("input", () => {
+      state.semitones = parseInt(el.pitchSlider.value, 10);
+      updateKeyUI();
+    });
+
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.semitones = parseInt(btn.dataset.semitone, 10);
+        el.pitchSlider.value = state.semitones;
+        updateKeyUI();
+      });
+    });
+
+    function setVocalMode(mode) {
+      if (state.vocalMode === mode) return;
+      state.vocalMode = mode;
+      updateVocalToggleUI();
+      if (state.originalBuffer) {
+        const wasPlaying = state.isPlaying;
+        stopPlayback(false);
+        state.instrumentalBuffer = buildInstrumentalBuffer(state.originalBuffer, mode);
+        if (state.removeVocals && state.instrumentalBuffer) {
+          state.activeBuffer = state.instrumentalBuffer;
+          const pct = state.activeBuffer.duration > 0 ? state.playOffset / state.activeBuffer.duration : 0;
+          drawWaveform(pct);
+          if (wasPlaying) startPlayback();
+        }
+      }
+    }
+
+    el.modeStandardBtn.addEventListener("click", () => setVocalMode("standard"));
+    el.modeStrongBtn.addEventListener("click", () => setVocalMode("strong"));
+
+    el.vocalToggle.addEventListener("click", () => {
+      if (state.originalBuffer && !state.instrumentalBuffer) {
+        showToast("目前的音檔為單聲道，無法套用立體聲去人聲。", "error");
+        return;
+      }
+      state.removeVocals = !state.removeVocals;
+      updateVocalToggleUI();
+
+      if (state.originalBuffer) {
+        const wasPlaying = state.isPlaying;
+        stopPlayback(false);
+        state.activeBuffer = (state.removeVocals && state.instrumentalBuffer)
+          ? state.instrumentalBuffer
+          : state.originalBuffer;
+        const pct = state.activeBuffer.duration > 0 ? state.playOffset / state.activeBuffer.duration : 0;
+        drawWaveform(pct);
+        if (wasPlaying) {
+          startPlayback();
+        }
+      }
+    });
+
+    el.exportBtn.addEventListener("click", exportProcessedAudio);
+    window.addEventListener("resize", () => {
+      if (state.activeBuffer) {
+        const pct = state.activeBuffer.duration > 0 ? state.playOffset / state.activeBuffer.duration : 0;
+        drawWaveform(pct);
+      }
+    });
+
+    updateKeyUI();
+    updateVocalToggleUI();
+    lucide.createIcons();
+  </script>
+</body>
+</html>
